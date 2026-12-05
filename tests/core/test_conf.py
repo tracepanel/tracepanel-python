@@ -187,6 +187,18 @@ def test_bad_file_values_name_the_file(project: Path) -> None:
         loaded()
 
 
+def test_the_agents_budgets_in_the_file_are_not_settings(project: Path) -> None:
+    (project / "tracepanel.toml").write_text('slow_sql_ms = 50\n\n[budgets."GET /api/*"]\nsql_max = 10\n')
+    (project / "pyproject.toml").write_text("[tool.tracepanel]\n\n[tool.tracepanel.budgets]\nsql_max = 10\n")
+
+    assert loaded().slow_sql_ms == 50
+
+    (project / "tracepanel.toml").unlink()
+    conf.reset()
+
+    assert loaded().slow_sql_ms == 100  # the default
+
+
 def test_integrations_can_be_turned_off(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (project / "tracepanel.toml").write_text("celery_enabled = false\n")
 

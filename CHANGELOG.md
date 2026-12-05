@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A `[budgets]` section in `tracepanel.toml` (or `[tool.tracepanel.budgets]`)
+  is the agent's `check`, not an unknown setting.
+
 ## 0.17.0 (2026-11-20)
 
 Needs `tracepanel-agent` 0.17.0 (installed with it).

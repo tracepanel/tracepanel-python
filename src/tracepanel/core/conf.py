@@ -310,6 +310,8 @@ class ConfigError(ValueError):
 
 
 FILES = ("tracepanel.toml", "pyproject.toml")
+# Sections of the file that are not the SDK's settings: the agent's `check` reads the budgets.
+NOT_SETTINGS = frozenset({"budgets"})
 
 
 def find_file(start: Path) -> tuple[Path, dict[str, object]] | None:
@@ -320,13 +322,18 @@ def find_file(start: Path) -> tuple[Path, dict[str, object]] | None:
     for directory in (start, *start.parents):
         tracepanel_toml = directory / "tracepanel.toml"
         if tracepanel_toml.is_file():
-            return tracepanel_toml, _read_toml(tracepanel_toml)
+            return tracepanel_toml, _settings(_read_toml(tracepanel_toml))
         pyproject = directory / "pyproject.toml"
         if pyproject.is_file():
             section = _read_toml(pyproject).get("tool", {})
             settings = section.get("tracepanel") if isinstance(section, dict) else None
-            return (pyproject, dict(settings)) if isinstance(settings, dict) else None
+            return (pyproject, _settings(settings)) if isinstance(settings, dict) else None
     return None
+
+
+def _settings(values: dict[str, object]) -> dict[str, object]:
+    """The file's settings, without the sections other tools read there (NOT_SETTINGS)."""
+    return {name: value for name, value in values.items() if name not in NOT_SETTINGS}
 
 
 def _read_toml(path: Path) -> dict[str, object]:
