@@ -13,6 +13,8 @@ USAGE = """usage: tracepanel <command>
   config                                the settings in effect, and where each one comes from
   clear [--yes]                         delete every stored trace, log, query, email and issue
   mcp [--values]                        an MCP server for AI coding agents (stdio): what the traces say
+  mcp install [--client NAMES] [...]    set that server up in this project for Claude Code, Cursor, VS Code, Codex
+  mcp uninstall [--client NAMES]        take it out again (tracepanel mcp install --help: the agent's options)
   agent                                 the tracepanel agent
   version"""
 
@@ -34,6 +36,8 @@ def main() -> None:
         return
     if command == "agent":
         run_agent(args[1:])
+    if command == "mcp" and args[1:2] in (["install"], ["uninstall"]):
+        mcp_install(args[1:])
     if command == "mcp":
         # The agent's: it reads the store and answers on stdin and stdout.
         run_agent(["mcp", *args[1:]])
@@ -59,6 +63,43 @@ def run_agent(argv: list[str]) -> None:
         # tracepanel.toml, TRACEPANEL_* and the current directory.
         argv = ["--dir", str(agent.store_dir(config)), *argv]
     os.execv(executable, [executable, *argv])  # noqa: S606 (replaces this process with the agent)
+
+
+def mcp_install(argv: list[str]) -> None:
+    """The agent's `mcp install` (or `uninstall`), with this command as the configs' MCP server.
+
+    That is `tracepanel mcp` as it was run: it finds the store itself when a coding agent starts it, so no `--dir`.
+    """
+    from tracepanel.storage import agent  # noqa: PLC0415
+
+    executable = agent.binary()
+    if executable is None:
+        sys.exit("tracepanel-agent not found: reinstall tracepanel, or set TRACEPANEL_AGENT_BIN")
+    if argv[0] == "install" and "--command" not in argv:
+        argv = [*argv, "--command", mcp_command()]
+    os.execv(executable, [executable, "mcp", *argv])  # noqa: S606 (replaces this process with the agent)
+
+
+def mcp_command() -> str:
+    """How a coding agent runs `tracepanel mcp`: as this command was run.
+
+    Under `uv run`, the same; else `tracepanel` when PATH has it (not an activated virtualenv's, which the coding agent
+    may lack), else its full path.
+    """
+    import shlex  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    if os.environ.get("UV"):
+        return "uv run tracepanel mcp"
+    if Path(sys.argv[0]).name == "__main__.py":
+        return f"{shlex.quote(sys.executable)} -m tracepanel mcp"
+    script = Path(sys.argv[0]).absolute()
+    found = shutil.which("tracepanel")
+    in_venv = sys.prefix != sys.base_prefix and found is not None and Path(found).is_relative_to(sys.prefix)
+    if found and not in_venv and Path(found).resolve() == script.resolve():
+        return "tracepanel mcp"
+    return f"{shlex.quote(str(script))} mcp"
 
 
 def dev(argv: list[str]) -> None:

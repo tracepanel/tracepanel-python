@@ -212,6 +212,53 @@ def test_the_agent_the_cli_runs_gets_the_prices_file_of_the_settings_but_not_its
     ]
 
 
+def test_mcp_install_sets_up_this_command_and_uninstall_takes_it_out(tmp_path: Path) -> None:
+    (tmp_path / "tracepanel.toml").write_text('dir = ".tp"\n')
+
+    installed = tracepanel(
+        "mcp", "install", "--client", "claude,cursor", "--no-instructions", cwd=tmp_path, env={"UV": "uv"}
+    )
+
+    server = {"type": "stdio", "command": "uv", "args": ["run", "tracepanel", "mcp"]}
+    assert (installed.returncode, installed.stderr) == (0, "")
+    assert installed.stdout.startswith("Command: uv run tracepanel mcp (as given)\n")
+    assert json.loads((tmp_path / ".mcp.json").read_text()) == {"mcpServers": {"tracepanel": server}}
+    assert json.loads((tmp_path / ".cursor/mcp.json").read_text()) == {"mcpServers": {"tracepanel": server}}
+
+    removed = tracepanel("mcp", "uninstall", "--client", "claude,cursor", cwd=tmp_path)
+
+    assert (removed.returncode, removed.stderr) == (0, "")
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["tracepanel.toml"]
+
+
+def test_mcp_install_passes_on_its_options_and_a_command_of_ones_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+    monkeypatch.setattr(agent, "binary", lambda: "tracepanel-agent")
+    monkeypatch.setattr(os, "execv", lambda _path, argv: ran.append(argv))  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.delenv("UV", raising=False)
+    monkeypatch.setattr(sys, "argv", ["/opt/my env/bin/tracepanel"])
+    monkeypatch.setenv("PATH", "")
+
+    _cli.mcp_install(["install", "--dir", ".tp", "--values"])
+    _cli.mcp_install(["install", "--command", "docker compose exec web tracepanel mcp"])
+    _cli.mcp_install(["uninstall", "--client", "cursor"])
+
+    assert ran == [
+        [
+            "tracepanel-agent",
+            "mcp",
+            "install",
+            "--dir",
+            ".tp",
+            "--values",
+            "--command",
+            "'/opt/my env/bin/tracepanel' mcp",
+        ],
+        ["tracepanel-agent", "mcp", "install", "--command", "docker compose exec web tracepanel mcp"],
+        ["tracepanel-agent", "mcp", "uninstall", "--client", "cursor"],
+    ]
+
+
 # No framework at all (a script, a worker): SQLAlchemy is still traced, and nothing complains while patching.
 SCRIPT = """
 import json

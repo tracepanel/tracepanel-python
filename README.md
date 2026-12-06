@@ -284,6 +284,7 @@ same agent, and async tests under anyio or pytest-asyncio work the same way.
 | `tracepanel config` | prints the settings in effect and where each comes from |
 | `tracepanel clear` | deletes every stored trace, log, query, email and issue |
 | `tracepanel mcp` | gives an AI coding agent your traces over MCP |
+| `tracepanel mcp install` | sets that server up for the project's Claude Code, Cursor, VS Code or Codex |
 
 ## Documentation
 
