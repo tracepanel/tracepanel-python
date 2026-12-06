@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `tracepanel mcp install` sets the MCP server up for the project's coding
+  agents with `tracepanel mcp`, as it was run (`uv run`, or its path).
+
 ### Fixed
 
 - A `[budgets]` section in `tracepanel.toml` (or `[tool.tracepanel.budgets]`)
