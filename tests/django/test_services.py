@@ -7,6 +7,7 @@ from django.test import Client
 from pytest_django.fixtures import Settings
 
 from tests.agentstore import AgentStore, newer
+from tracepanel.core import conf
 from tracepanel.core.context import start_trace
 from tracepanel.core.model import Trace
 from tracepanel.django import services
@@ -31,7 +32,8 @@ def test_calls_carry_their_service(client: Client, traces: list[Trace]) -> None:
 
     assert sql.attrs["db.system"] == connection.vendor
     assert (cache.attrs["cache.system"], sent.attrs["mail.system"]) == ("locmem", "locmem")
-    assert (multi.attrs["service.name"], multi.attrs["service.role"]) == ("tracepanel-python", "web")
+    # The default service is the checkout's folder name: whatever this checkout is called.
+    assert (multi.attrs["service.name"], multi.attrs["service.role"]) == (conf.get_config().service, "web")
 
 
 @pytest.fixture
