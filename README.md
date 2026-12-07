@@ -149,6 +149,45 @@ snowflake = 20000
 Without one, an analytical warehouse (Snowflake, BigQuery, Databricks,
 Redshift, ClickHouse) is held to 2 s per query and 10 s per transaction.
 
+## App in a container
+
+An app in a container sends its traces to the agent on the host. Run the
+agent there listening beyond the host's loopback:
+
+```bash
+tracepanel-agent --listen tcp:0.0.0.0:7701 --serve 0.0.0.0:7702
+```
+
+Callers from other machines, containers included, then send the store's
+token, which the agent makes in `.tracepanel/agent.token`. Pass it from the
+host's environment, never in the image or a committed file:
+
+```yaml
+# docker-compose.yml
+services:
+  app:
+    environment:
+      TRACEPANEL_AGENT: tcp:host.docker.internal:7701
+      TRACEPANEL_CONSOLE_URL: http://host.docker.internal:7702/
+      TRACEPANEL_AGENT_TOKEN: ${TRACEPANEL_AGENT_TOKEN:?run with TRACEPANEL_AGENT_TOKEN=$(cat .tracepanel/agent.token)}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+```
+
+```bash
+TRACEPANEL_AGENT_TOKEN=$(cat .tracepanel/agent.token) docker compose up
+```
+
+| Variable | Setting | What it is |
+| --- | --- | --- |
+| `TRACEPANEL_AGENT` | `agent` | the agent's address, `tcp:HOST:PORT` |
+| `TRACEPANEL_CONSOLE_URL` | `console_url` | that agent's console |
+| `TRACEPANEL_AGENT_TOKEN` | `agent_token` | the store's token; use the variable, never commit it |
+
+Without `TRACEPANEL_AGENT_TOKEN`, the app reads `agent.token` in its store
+directory, when the host's store is mounted into the container. The app's own
+console (`/__tracepanel__/`) sends the token on to the agent's.
+
 ## Profile a request
 
 A profile shows where a request's time went in code, as a flame graph in the

@@ -22,14 +22,14 @@ from types import ModuleType
 from typing import Any, TypeVar
 from urllib.parse import urlencode
 
-from tracepanel.core import errors, w3c
+from tracepanel.core import conf, errors, w3c
 from tracepanel.core.context import TEST, TraceBlock, current_trace, now_us, start_trace
 from tracepanel.core.ids import new_id
 from tracepanel.core.imports import when_imported
 from tracepanel.core.model import Attrs, Span, Trace
 from tracepanel.core.patching import patch
 from tracepanel.integrations.http_clients import _finish  # the same span as an HTTP client's call
-from tracepanel.storage import transport
+from tracepanel.storage import agent, transport
 
 T = TypeVar("T")
 
@@ -190,8 +190,10 @@ class Console:
 
     def _get(self, path: str, query: dict[str, str] | None = None) -> Any:  # noqa: ANN401 (JSON)
         address = f"{self.url.rstrip('/')}/api/{path}" + (f"?{urlencode(query)}" if query else "")
+        # The agent's token, if it asks for one: it listens beyond this machine (the tests run in a container).
+        asked = urllib.request.Request(address, headers=agent.authorization(conf.get_config()))  # noqa: S310 (the agent)
         try:
-            with urllib.request.urlopen(address, timeout=STORED_WAIT_S) as answer:  # noqa: S310 (the agent, on this machine)
+            with urllib.request.urlopen(asked, timeout=STORED_WAIT_S) as answer:  # noqa: S310 (the agent)
                 return json.loads(answer.read())
         except urllib.error.HTTPError as error:
             if error.code == 404:  # noqa: PLR2004
