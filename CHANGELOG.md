@@ -5,7 +5,8 @@
 ### Added
 
 - `tracepanel mcp install` sets the MCP server up for the project's coding
-  agents with `tracepanel mcp`, as it was run (`uv run`, or its path).
+  agents with `tracepanel mcp`, as it was run (`uv run`, or its path), or
+  with the console's URL under `--http`.
 
 ### Fixed
 

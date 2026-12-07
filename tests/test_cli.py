@@ -242,6 +242,7 @@ def test_mcp_install_passes_on_its_options_and_a_command_of_ones_own(monkeypatch
     _cli.mcp_install(["install", "--dir", ".tp", "--values"])
     _cli.mcp_install(["install", "--command", "docker compose exec web tracepanel mcp"])
     _cli.mcp_install(["uninstall", "--client", "cursor"])
+    _cli.mcp_install(["install", "--http"])
 
     assert ran == [
         [
@@ -256,6 +257,8 @@ def test_mcp_install_passes_on_its_options_and_a_command_of_ones_own(monkeypatch
         ],
         ["tracepanel-agent", "mcp", "install", "--command", "docker compose exec web tracepanel mcp"],
         ["tracepanel-agent", "mcp", "uninstall", "--client", "cursor"],
+        # --http: the console's URL in the configs, no command.
+        ["tracepanel-agent", "mcp", "install", "--http"],
     ]
 
 

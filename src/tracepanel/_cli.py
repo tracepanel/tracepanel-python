@@ -75,7 +75,8 @@ def mcp_install(argv: list[str]) -> None:
     executable = agent.binary()
     if executable is None:
         sys.exit("tracepanel-agent not found: reinstall tracepanel, or set TRACEPANEL_AGENT_BIN")
-    if argv[0] == "install" and "--command" not in argv:
+    # --http: the configs name the console's URL, no command.
+    if argv[0] == "install" and "--command" not in argv and "--http" not in argv:
         argv = [*argv, "--command", mcp_command()]
     os.execv(executable, [executable, "mcp", *argv])  # noqa: S606 (replaces this process with the agent)
 
