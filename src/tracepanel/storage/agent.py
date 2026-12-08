@@ -52,6 +52,8 @@ PROTOCOL = 1
 ADDR_FILE = "agent.addr"
 # Where the agent serves the console (with --serve): an app's /__tracepanel__/ sends its API calls there.
 CONSOLE_FILE = "console.addr"
+# The store's token, made by an agent listening beyond this machine: callers from other machines send it.
+TOKEN_FILE = "agent.token"  # noqa: S105 (the file's name)
 LOG_FILE = "agent.log"
 # How an agent exits when another one already serves its store (it holds the store's lock): that one is waited for.
 ALREADY_RUNS = 3
@@ -314,6 +316,35 @@ def address(config: conf.Config) -> str | None:
         return None
 
 
+_token: tuple[conf.Config, str | None] | None = None
+
+
+def token(config: conf.Config) -> str | None:
+    """What an agent that takes callers from other machines asks of them, read once per configuration.
+
+    The agent_token setting (TRACEPANEL_AGENT_TOKEN), else the store's agent.token: a store directory mounted into the
+    app's container. None without either: an agent on this machine asks for none.
+    """
+    global _token  # noqa: PLW0603 (a process-wide cache)
+    cached = _token
+    if cached is not None and cached[0] is config:
+        return cached[1]
+    found = config.agent_token.strip() or None
+    if found is None:
+        try:
+            found = (store_dir(config) / TOKEN_FILE).read_text().strip() or None
+        except (OSError, ValueError):
+            found = None
+    _token = (config, found)
+    return found
+
+
+def authorization(config: conf.Config) -> dict[str, str]:
+    """The header the agent's console asks of a caller from another machine, when there is a token to send."""
+    found = token(config)
+    return {"Authorization": f"Bearer {found}"} if found else {}
+
+
 def answers(addr: str | None) -> bool:
     """Is an agent listening at `addr`? An address file alone may be a stopped agent's."""
     sock = _open(addr) if addr else None
@@ -402,8 +433,12 @@ def connect(  # noqa: PLR0913 (the hello's fields)
     console: list[str] | None = None,
     service: str = "",
     app: dict[str, object] | None = None,
+    token: str | None = None,
 ) -> socket.socket | None:
-    """A connection the agent accepted, or None; `can` and `console` list what the app offers the console."""
+    """A connection the agent accepted, or None; `can` and `console` list what the app offers the console.
+
+    `token`: what an agent listening beyond this machine asks of callers from other machines (an older one ignores it).
+    """
     sock = _open(addr)
     if sock is None:
         return None
@@ -417,6 +452,7 @@ def connect(  # noqa: PLR0913 (the hello's fields)
             **({"capabilities": can} if can else {}),
             **({"console": console} if console else {}),
             **({"app": app} if app else {}),
+            **({"token": token} if token else {}),
         }
         sock.sendall(json.dumps(hello).encode() + b"\n")
         accepted = json.loads(_line(sock) or b"{}")
@@ -425,9 +461,24 @@ def connect(  # noqa: PLR0913 (the hello's fields)
         return None
     if not isinstance(accepted, dict) or accepted.get("ok") is not True:
         sock.close()
+        if isinstance(accepted, dict) and isinstance(error := accepted.get("error"), str) and error:
+            _refused(addr, error)
         return None
+    REFUSED.pop(addr, None)
     sock.settimeout(SEND_TIMEOUT_S)
     return sock
+
+
+# The agents that refused this process's hello, by address: why. Said once for each address and reason.
+REFUSED: dict[str, str] = {}
+_said: set[tuple[str, str]] = set()
+
+
+def _refused(addr: str, error: str) -> None:
+    REFUSED[addr] = error
+    if (addr, error) not in _said:
+        _said.add((addr, error))
+        sys.stderr.write(f"tracepanel ▸ the agent at {addr} refused the traces: {error}\n")
 
 
 def _line(sock: socket.socket) -> bytes:
@@ -543,13 +594,21 @@ class AgentWriter(BatchWriter):
 
         def hello(addr: str) -> socket.socket | None:
             return connect(
-                addr, self.config.max_traces, limits, can, console=console, service=self.config.service, app=app
+                addr,
+                self.config.max_traces,
+                limits,
+                can,
+                console=console,
+                service=self.config.service,
+                app=app,
+                token=token(self.config),
             )
 
         addr = address(self.config)
         self._sock = hello(addr) if addr else None
-        if self._sock is None and ensure_started(self.config):
-            # No agent yet: one was started (once per process; a second one per store exits by itself).
+        if self._sock is None and addr not in REFUSED and ensure_started(self.config):
+            # No agent yet: one was started (once per process; a second one per store exits by itself). Not after a
+            # refusal: an agent answered, and asks the same of the next hello.
             addr = address(self.config)
             self._sock = hello(addr) if addr else None
         if self._sock is None:
@@ -636,10 +695,11 @@ class AgentWriter(BatchWriter):
             self._warned = False
             return
         self.dropped += len(batch)
-        # "off" is the user's choice: nothing to say about it.
+        # "off" is the user's choice: nothing to say about it. An agent that refused the hello said why (_refused).
         if not self._warned and self.config.agent != "off":
             self._warned = True
-            sys.stderr.write(f"tracepanel ▸ {unavailable(self.config)}\n")
+            if address(self.config) not in REFUSED:
+                sys.stderr.write(f"tracepanel ▸ {unavailable(self.config)}\n")
 
     def _frame(self, payload: object) -> bool:
         """One frame to the agent, connecting first if need be; whether it went."""

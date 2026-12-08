@@ -79,7 +79,13 @@ VIA_APP = "Tracepanel-Console"
 def _fetch(
     url: str, method: str, body: bytes = b"", content_type: str = "", *, timeout: float = TIMEOUT_S
 ) -> Response | None:
-    headers = {VIA_APP: conf.get_config().service, **({"Content-Type": content_type} if content_type else {})}
+    config = conf.get_config()
+    # The agent's own token, if it asks for one (it listens beyond this machine): never the browser's credentials.
+    headers = {
+        VIA_APP: config.service,
+        **agent.authorization(config),
+        **({"Content-Type": content_type} if content_type else {}),
+    }
     sent = urllib.request.Request(url, data=body or None, method=method, headers=headers)  # noqa: S310 (the agent)
     try:
         with OPENER.open(sent, timeout=timeout) as answer:

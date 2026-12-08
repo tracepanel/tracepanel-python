@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import subprocess
 from collections.abc import Callable
 from urllib.parse import quote
 
@@ -14,7 +15,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
-from tests.agentstore import AGENT_SCHEMAS, AgentStore
+from tests.agentstore import AGENT_SCHEMAS, AgentStore, binary
 from tracepanel.console import app
 from tracepanel.storage.transport import set_writer
 
@@ -66,7 +67,38 @@ def data(client: Client, users: list[User], store: AgentStore) -> Data:
         "insert_trace": str(insert["sample_trace"]),
         "insert": str(insert["sample_span"]),
         "issue": str(issue["fingerprint"]),
+        **(agent_session(store) if "/agent/sessions" in OPENAPI["paths"] else {}),
     }
+
+
+def agent_session(store: AgentStore) -> Data:
+    """An AI coding agent's session through the MCP server (one call), and a file a report left: their ids."""
+    messages: list[dict[str, object]] = [
+        {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "pytest", "version": "1"},
+            },
+        },
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "find_traces", "arguments": {}}},
+    ]
+    subprocess.run(  # noqa: S603
+        [binary(), "mcp", "--dir", str(store.directory)],
+        input="".join(json.dumps(message) + "\n" for message in messages).encode(),
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    folder = store.directory / "reports" / "2026-12-07-fix"
+    folder.mkdir(parents=True)
+    (folder / "report.md").write_text("## Fix\n")
+    (session,) = store.get("agent/sessions")["sessions"]
+    return {"session": str(session["id"]), "file": "reports/2026-12-07-fix/report.md"}
 
 
 CASES: list[tuple[str, int, Callable[[Data], str]]] = [
@@ -159,6 +191,12 @@ NEWER: list[tuple[str, int, Callable[[Data], str]]] = [
     ("/traces/{id}/calls", 404, lambda _: "traces/" + "0" * 26 + "/calls"),
     ("/traces/{id}/issues", 200, lambda d: f"traces/{d['trace']}/issues"),
     ("/traces/{id}/issues", 404, lambda _: "traces/" + "0" * 26 + "/issues"),
+    # The AI coding agents' sessions through the MCP server, and the files their reports left.
+    ("/agent/sessions", 200, lambda _: "agent/sessions"),
+    ("/agent/sessions/{id}", 200, lambda d: f"agent/sessions/{d['session']}"),
+    ("/agent/sessions/{id}", 404, lambda _: "agent/sessions/nope"),
+    ("/agent/files/{path}", 200, lambda d: f"agent/files/{d['file']}"),
+    ("/agent/files/{path}", 404, lambda _: "agent/files/reports/nope/report.md"),
 ]
 CASES += [case for case in NEWER if case[0] in OPENAPI["paths"]]
 
