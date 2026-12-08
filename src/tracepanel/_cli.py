@@ -141,7 +141,9 @@ def clear(argv: list[str]) -> None:
     # The agent holds the store: it deletes, as the console's button does.
     if not agent.ensure_started(config) or (base := agent.console_url(config)) is None:
         sys.exit(f"tracepanel clear: {agent.unavailable(config)}")
-    request = urllib.request.Request(f"{base}api/store", method="DELETE")  # noqa: S310 (the agent's local address)
+    request = urllib.request.Request(  # noqa: S310 (the agent's address)
+        f"{base}api/store", method="DELETE", headers=agent.authorization(config)
+    )
     with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 (the agent's local address)
         deleted = int(json.loads(response.read())["deleted"])
     sys.stdout.write(f"tracepanel: deleted {deleted} {'trace' if deleted == 1 else 'traces'}\n")
@@ -194,6 +196,9 @@ def show_config() -> None:
             shown: object = ", ".join(value)
         elif isinstance(value, dict):
             shown = ", ".join(f"{system}={ms}" for system, ms in value.items())
+        elif name == "agent_token" and value:
+            # A secret: whether it is set, never what it is.
+            shown = "(set)"
         else:
             shown = str(value).lower() if isinstance(value, bool) else value
         sys.stdout.write(f"{name:<{width}}  {shown!s:<40}  {origin}\n")

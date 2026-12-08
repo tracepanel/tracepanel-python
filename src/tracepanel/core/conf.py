@@ -47,6 +47,9 @@ class Config:
     agent: str = "auto"
     # The console of an agent named in `agent` (elsewhere), and where terminal lines link without an agent of ours.
     console_url: str = "http://127.0.0.1:8765/"
+    # The token an agent elsewhere asks of callers from other machines (its store's agent.token): set it in the
+    # environment, TRACEPANEL_AGENT_TOKEN, never in a committed file. Empty: the store's agent.token, if it is there.
+    agent_token: str = ""
     # A line in the terminal after each task run and management command, with a link to its trace.
     terminal_summary: bool = True
     # Traces the agent keeps; older ones are deleted.
@@ -192,6 +195,7 @@ class Settings(TypedDict, total=False):
     dir: str
     agent: str
     console_url: str
+    agent_token: str
     terminal_summary: bool
     max_traces: int
     n_plus_one_threshold: int

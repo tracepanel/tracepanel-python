@@ -4,6 +4,7 @@ The agent under test is the one uv built from ../tracepanel (or $TRACEPANEL_AGEN
 """
 
 import dataclasses
+import http.server
 import json
 import platform
 import signal
@@ -12,8 +13,10 @@ import struct
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from importlib import metadata
 from pathlib import Path
+from typing import Any, ClassVar
 
 import django
 import pytest
@@ -26,6 +29,7 @@ from pytest_django.fixtures import Settings
 
 from tests.agentstore import AGENT_SCHEMAS, AgentStore, newer
 from tests.tasklive import Recorder, use_writer
+from tracepanel._compat import override
 from tracepanel.console import proxy
 from tracepanel.core import appinfo, conf, runtime
 from tracepanel.core.context import record_span, start_trace
@@ -414,6 +418,138 @@ def test_an_app_that_offers_nothing_says_nothing(tmp_path: Path, monkeypatch: py
 
     assert "capabilities" not in hello
     assert "console" not in hello
+
+
+def test_the_hello_carries_the_token_of_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An app in a container, the agent on the host listening beyond it: the store's token, handed in by compose.
+    monkeypatch.setenv("TRACEPANEL_AGENT_TOKEN", " from-the-environment\n")
+    (tmp_path / agent.TOKEN_FILE).write_text("from-the-file\n")
+
+    hello = _hello(tmp_path, conf.get_config())
+
+    assert hello == IsPartialDict({"protocol": agent.PROTOCOL, "token": "from-the-environment"})
+
+
+def test_the_hello_carries_the_token_of_the_store(tmp_path: Path) -> None:
+    # The store's directory mounted into the app's container: the agent made its token there.
+    (tmp_path / agent.TOKEN_FILE).write_text("from-the-file\n")
+
+    hello = _hello(tmp_path, conf.get_config())
+
+    assert hello == IsPartialDict({"protocol": agent.PROTOCOL, "token": "from-the-file"})
+
+
+def test_without_a_token_the_hello_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRACEPANEL_AGENT_TOKEN", "  ")
+
+    hello = _hello(tmp_path, conf.get_config())
+
+    assert "token" not in hello
+
+
+def test_an_agent_that_refuses_the_hello_is_named_with_its_reason_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reason = "a caller from another machine sends the store's token: set TRACEPANEL_AGENT_TOKEN"
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    hellos: list[dict[str, object]] = []
+
+    def refuse() -> None:
+        while True:
+            try:
+                connection, _ = listener.accept()
+            except OSError:
+                return
+            with connection:
+                line = connection.makefile("rb").readline()
+                if line:
+                    hellos.append(json.loads(line))
+                    connection.sendall(json.dumps({"ok": False, "error": reason}).encode() + b"\n")
+
+    thread = threading.Thread(target=refuse, daemon=True)
+    thread.start()
+    host, port = listener.getsockname()
+    monkeypatch.setattr(agent, "REFUSED", {})
+    monkeypatch.setattr(agent, "_said", set())
+    # Each write tries again at once, as it would after RETRY_S.
+    monkeypatch.setattr(agent, "RETRY_S", 0.0)
+    writer = agent.AgentWriter(dataclasses.replace(conf.get_config(), agent=f"tcp:{host}:{port}", dir=str(tmp_path)))
+    for trace in requests(3):
+        writer.submit(trace)
+        writer.flush()
+    listener.close()
+    thread.join(5)
+
+    assert (writer.sent, writer.dropped) == (0, 3)
+    assert len(hellos) == 3
+    assert "token" not in hellos[0]
+
+    # Not "the agent isn't running": it runs, and said why it took nothing.
+    assert capsys.readouterr().err == f"tracepanel ▸ the agent at tcp:{host}:{port} refused the traces: {reason}\n"
+
+
+class _Console(http.server.BaseHTTPRequestHandler):
+    """An agent's console that answers every GET, keeping the headers it was asked with."""
+
+    asked: ClassVar[list[dict[str, str]]] = []
+
+    def do_GET(self) -> None:
+        self.asked.append(dict(self.headers.items()))
+        body = b'{"traces": 0}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    @override
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401 (http.server's signature)
+        pass
+
+
+@pytest.fixture
+def agent_elsewhere(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, str]]]:
+    """An agent named in the settings, with its console at console_url: the headers the console was asked with."""
+    asked: list[dict[str, str]] = []
+    monkeypatch.setattr(_Console, "asked", asked)
+    intake = socket.create_server(("127.0.0.1", 0))
+    console = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Console)
+    serving = threading.Thread(target=console.serve_forever, daemon=True)
+    serving.start()
+    monkeypatch.setenv("TRACEPANEL_AGENT", f"tcp:127.0.0.1:{intake.getsockname()[1]}")
+    monkeypatch.setenv("TRACEPANEL_CONSOLE_URL", f"http://127.0.0.1:{console.server_address[1]}/")
+    conf.reset()
+    yield asked
+    console.shutdown()
+    console.server_close()
+    intake.close()
+
+
+def test_the_apps_console_sends_the_agents_token_never_the_browsers(
+    agent_elsewhere: list[dict[str, str]], monkeypatch: pytest.MonkeyPatch, client: Client
+) -> None:
+    monkeypatch.setenv("TRACEPANEL_AGENT_TOKEN", "the-stores-token")
+    conf.reset()
+
+    response = client.get(
+        "/__tracepanel__/api/counts", headers={"Authorization": "Basic YnJvd3Nlcg==", "Cookie": "sessionid=browser"}
+    )
+
+    assert (response.status_code, response.json()) == (200, {"traces": 0})
+    assert agent_elsewhere == [
+        IsPartialDict({"Authorization": "Bearer the-stores-token", "Tracepanel-Console": conf.get_config().service})
+    ]
+    assert "Cookie" not in agent_elsewhere[0]
+
+
+def test_without_a_token_the_apps_console_sends_none(agent_elsewhere: list[dict[str, str]], client: Client) -> None:
+    response = client.get("/__tracepanel__/api/counts", headers={"Authorization": "Basic YnJvd3Nlcg=="})
+
+    assert response.status_code == 200
+    assert agent_elsewhere == [IsPartialDict({"Tracepanel-Console": conf.get_config().service})]
+    assert "Authorization" not in agent_elsewhere[0]
 
 
 @pytest.fixture

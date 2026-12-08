@@ -192,6 +192,14 @@ def test_config_shows_where_values_come_from(tmp_path: Path) -> None:
     }
 
 
+def test_config_never_shows_the_agents_token(tmp_path: Path) -> None:
+    result = tracepanel("config", cwd=tmp_path, env={"TRACEPANEL_AGENT_TOKEN": "the-stores-token"})
+    rows = {line.split()[0]: line.split()[1:] for line in result.stdout.split("\nintegrations\n")[0].splitlines()}
+
+    assert rows["agent_token"] == ["(set)", "env", "TRACEPANEL_AGENT_TOKEN"]
+    assert "the-stores-token" not in result.stdout
+
+
 def test_the_agent_the_cli_runs_gets_the_prices_file_of_the_settings_but_not_its_mcp_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
