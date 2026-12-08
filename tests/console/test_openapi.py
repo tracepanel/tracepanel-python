@@ -73,7 +73,7 @@ def data(client: Client, users: list[User], store: AgentStore) -> Data:
 
 def agent_session(store: AgentStore) -> Data:
     """An AI coding agent's session through the MCP server (one call), and a file a report left: their ids."""
-    messages = [
+    messages: list[dict[str, object]] = [
         {
             "jsonrpc": "2.0",
             "id": 0,
