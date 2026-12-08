@@ -5,7 +5,8 @@
 ### Added
 
 - `tracepanel mcp install` sets the MCP server up for the project's coding
-  agents with `tracepanel mcp`, as it was run (`uv run`, or its path).
+  agents with `tracepanel mcp`, as it was run (`uv run`, or its path), or
+  with the console's URL under `--http`.
 - `TRACEPANEL_AGENT_TOKEN` (or the store's `agent.token`): the token an agent
   listening beyond this machine asks of an app in a container, sent in the
   hello and by the app's console. A refusal is logged once, with its reason.
