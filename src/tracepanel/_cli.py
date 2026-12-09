@@ -12,9 +12,12 @@ USAGE = """usage: tracepanel <command>
   run [--set name=value]... <command>   run a command with tracepanel on (uvicorn, celery, manage.py, ...)
   config                                the settings in effect, and where each one comes from
   clear [--yes]                         delete every stored trace, log, query, email and issue
-  mcp [--values]                        an MCP server for AI coding agents (stdio): what the traces say
-  mcp install [--client NAMES] [...]    set that server up in this project for Claude Code, Cursor, VS Code, Codex
-  mcp uninstall [--client NAMES]        take it out again (tracepanel mcp install --help: the agent's options)
+  mcp [--values] [--apps] [--app-url URL] [--dir DIR]
+                                        an MCP server for AI coding agents (stdio): what the traces say
+  mcp install [--client NAMES] [--http] [...]
+                                        set that server up in this project for Claude Code, Cursor, VS Code, Codex
+  mcp uninstall [--client NAMES] [--no-instructions]
+                                        take it out again (tracepanel mcp install --help: the agent's options)
   agent                                 the tracepanel agent
   version"""
 
