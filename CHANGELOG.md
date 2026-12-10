@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 (2026-12-10)
+
+Needs `tracepanel-agent` 0.18.0 (installed with it).
 
 ### Added
 
